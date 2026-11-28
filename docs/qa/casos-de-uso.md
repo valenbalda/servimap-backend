@@ -29,6 +29,8 @@ Casos de uso de ServiMap por actor, según el comportamiento de la API del backe
 | [CU-16](#cu-16-ver-las-calificaciones-recibidas) | Ver las calificaciones recibidas | Prestador | RF-21 |
 | [CU-17](#cu-17-gestionar-el-catálogo-de-oficios) | Gestionar el catálogo de oficios | Administrador | RF-22 |
 | [CU-18](#cu-18-moderar-comentarios) | Moderar comentarios | Administrador | RF-23 |
+| [CU-19](#cu-19-editar-mi-nombre-y-cambiar-mi-contraseña) | Editar mi nombre y cambiar mi contraseña | Cliente, Prestador, Administrador | RF-02 |
+| [CU-20](#cu-20-gestionar-mi-foto-de-perfil) | Gestionar mi foto de perfil | Cliente, Prestador | RF-03 |
 
 ---
 
@@ -78,14 +80,14 @@ Casos de uso de ServiMap por actor, según el comportamiento de la API del backe
 - **Requerimiento:** RF-06, RF-07.
 - **Precondiciones:** Ninguna (ruta pública).
 - **Flujo principal:**
-  1. El actor pide `GET /api/prestadores` con filtros opcionales: `q` (texto), `oficioId`, `lat`/`lng`/`radioKm`, `calificacionMin`, `disponible`, `limit` (máximo 50 por página) y `page`.
+  1. El actor pide `GET /api/prestadores` con filtros opcionales: `q` (texto), `oficioId`, `zona` (zona de cobertura exacta, sin distinguir mayúsculas), `presupuesto` (precio mínimo menor o igual al monto), `lat`/`lng`/`radioKm`, `calificacionMin`, `disponible`, `limit` (máximo 50 por página) y `page`.
   2. El sistema devuelve los prestadores activos, con usuario activo y al menos un oficio activo, con su resumen público (sin datos de contacto), ubicación aproximada y reputación.
   3. Si se mandó ubicación, solo devuelve los que están dentro del radio (10 km por defecto), ordenados del más cerca al más lejos, con `distanciaKm`.
 - **Flujos alternativos:**
-  - 1a. Un filtro es inválido (lat sin lng, radio fuera de 0–100, calificación fuera de 1–5, limit fuera de 1–50, page menor a 1 o no entera, texto de más de 100 caracteres, `disponible` distinto de `true`/`false`): 400.
+  - 1a. Un filtro es inválido (lat sin lng, radio fuera de 0–100, calificación fuera de 1–5, limit fuera de 1–50, page menor a 1 o no entera, texto o zona de más de 100 caracteres, presupuesto que no es un número mayor o igual a 0, `disponible` distinto de `true`/`false`): 400.
   - 2a. Ningún prestador cumple los filtros (o la página pedida no existe): `registros` vacío, con los totales correctos.
 - **Postcondiciones:** Ninguna (solo lectura).
-- **Casos de prueba:** TC-PRE-012..015, TC-PRE-020..022, TC-PRE-033..042, 045, 046, TC-PRE-059..063, TC-SEG-021, 022, TC-INT-CLI-001, 002, TC-INT-ADM-005.
+- **Casos de prueba:** TC-PRE-012..015, TC-PRE-020..022, TC-PRE-033..042, 045, 046, TC-PRE-059..067, TC-SEG-021, 022, TC-INT-CLI-001, 002, TC-INT-ADM-005.
 
 ### CU-04 Ver el mapa de prestadores
 
@@ -144,7 +146,7 @@ Casos de uso de ServiMap por actor, según el comportamiento de la API del backe
 - **Precondiciones:** Sesión iniciada como Cliente.
 - **Flujo principal:**
   1. El cliente pide `GET /api/solicitudes`, opcionalmente con `estado`.
-  2. El sistema devuelve solo sus solicitudes, de la más nueva a la más vieja, con el oficio, el prestador, el estado y si ya fue calificada. No incluye datos sensibles de las personas.
+  2. El sistema devuelve solo sus solicitudes, de la más nueva a la más vieja, con su número identificador, el oficio, el prestador, el estado, las fechas de aceptación y finalización (nulas mientras no ocurran) y si ya fue calificada. No incluye datos sensibles de las personas.
 - **Flujos alternativos:**
   - 1a. `estado` no es uno de `PENDIENTE`, `ACEPTADA`, `RECHAZADA`, `CANCELADA` o `FINALIZADA`: 400.
 - **Postcondiciones:** Ninguna (solo lectura).
@@ -258,7 +260,7 @@ Casos de uso de ServiMap por actor, según el comportamiento de la API del backe
 - **Precondiciones:** Sesión iniciada como el prestador dueño de una solicitud `PENDIENTE`.
 - **Flujo principal:**
   1. El prestador pide `PATCH /api/solicitudes/:id/aceptar` o `PATCH /api/solicitudes/:id/rechazar`.
-  2. El sistema pasa la solicitud a `ACEPTADA` o `RECHAZADA` y la devuelve.
+  2. El sistema pasa la solicitud a `ACEPTADA` o `RECHAZADA` y la devuelve. Al aceptar, guarda la fecha de aceptación.
 - **Flujos alternativos:**
   - 1a. La solicitud no existe: 404.
   - 1b. La solicitud es de otro prestador, o el usuario no tiene perfil de prestador: 403 y no cambia.
@@ -273,7 +275,7 @@ Casos de uso de ServiMap por actor, según el comportamiento de la API del backe
 - **Precondiciones:** Sesión iniciada como el prestador dueño de una solicitud `ACEPTADA`.
 - **Flujo principal:**
   1. El prestador pide `PATCH /api/solicitudes/:id/finalizar`.
-  2. El sistema pasa la solicitud a `FINALIZADA`.
+  2. El sistema pasa la solicitud a `FINALIZADA` y guarda la fecha de finalización.
   3. La cantidad de servicios finalizados del prestador aumenta en 1 y el cliente ya puede calificar.
 - **Flujos alternativos:**
   - 1a. La solicitud no existe: 404.
@@ -336,3 +338,39 @@ Casos de uso de ServiMap por actor, según el comportamiento de la API del backe
   - *. Un Cliente o Prestador intenta estas acciones: 403.
 - **Postcondiciones:** La calificación queda moderada, con registro de la moderación. Su autor ya no puede editar el comentario.
 - **Casos de prueba:** TC-CAL-014..018, TC-CAL-026, TC-CAL-033..036, TC-INT-ADM-006, 007, 008, TC-INT-PRE-012.
+
+## Cuenta propia
+
+### CU-19 Editar mi nombre y cambiar mi contraseña
+
+- **Actor:** Cliente, Prestador o Administrador.
+- **Requerimiento:** RF-02.
+- **Precondiciones:** Sesión iniciada con una cuenta activa.
+- **Flujo principal:**
+  1. El usuario envía su nuevo nombre a `PATCH /api/auth/me`, o su contraseña actual y la nueva a `PATCH /api/auth/me/password`.
+  2. El sistema guarda el cambio (la contraseña nueva queda hasheada con bcrypt) y devuelve el perfil actualizado o un mensaje de confirmación. El DNI, el email y el rol no se pueden modificar.
+- **Flujos alternativos:**
+  - 1a. El nombre falta, no es texto o tiene más de 100 caracteres: 400.
+  - 1b. Falta algún dato de la contraseña, la nueva tiene menos de 8 caracteres o es igual a la actual: 400.
+  - 2a. La contraseña actual es incorrecta: 400 y no cambia nada.
+  - 2b. El usuario no existe o está desactivado: 404.
+- **Postcondiciones:** El nombre o la contraseña quedan actualizados. Las sesiones ya iniciadas siguen vigentes hasta que venza su token.
+- **Casos de prueba:** TC-AUTH-031..044, TC-INT-AUTH-010, 011, 012.
+
+### CU-20 Gestionar mi foto de perfil
+
+- **Actor:** Cliente o Prestador.
+- **Requerimiento:** RF-03.
+- **Precondiciones:** Sesión iniciada como Cliente o Prestador con cuenta activa.
+- **Flujo principal:**
+  1. El usuario sube su foto con `PUT /api/auth/me/foto`, enviando la imagen (JPG, PNG o WebP de hasta 2 MB) en el cuerpo del pedido.
+  2. El sistema comprueba que el archivo es de verdad una imagen del tipo indicado, la guarda en Vercel Blob, actualiza la foto de perfil y borra la anterior si estaba en nuestro store.
+  3. El sistema responde con la URL pública de la foto. Para quitarla, el usuario pide `DELETE /api/auth/me/foto`.
+- **Flujos alternativos:**
+  - 1a. No se envía imagen, el tipo no está permitido, o el contenido no coincide con el tipo declarado: 400.
+  - 1b. La imagen pesa más de 2 MB: 413.
+  - 1c. El usuario es Administrador: 403.
+  - 2a. El usuario no existe o está desactivado (o el prestador no tiene perfil activo): 404.
+  - 3a. Se pide quitar la foto y no tiene: 404.
+- **Postcondiciones:** La foto de perfil queda actualizada (o en `null`). Los prestadores la guardan en su perfil de prestador y los clientes en su usuario.
+- **Casos de prueba:** TC-FOT-001..025, TC-AUTH-047, 048.
