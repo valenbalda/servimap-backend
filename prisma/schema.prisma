@@ -23,6 +23,7 @@ enum EstadoSolicitud {
 
 model Usuario {
   id                  String   @id @default(uuid())
+  numero              Int      @unique @default(autoincrement())
   nombre              String
   email               String   @unique
   dni                 String   @unique
@@ -32,6 +33,7 @@ model Usuario {
   fechaRegistro       DateTime @default(now())
   latitudReferencia   Decimal? @db.Decimal(9, 6)
   longitudReferencia  Decimal? @db.Decimal(9, 6)
+  fotoPerfil          String?
 
   prestador           Prestador?
   solicitudes         Solicitud[]    @relation("SolicitudesDelCliente")
@@ -82,12 +84,15 @@ model PrestadorOficio {
 
 model Solicitud {
   id                  String          @id @default(uuid())
+  numero              Int             @unique @default(autoincrement())
   descripcion         String
   direccion           String?
   contactoPreferido   String?
   estado              EstadoSolicitud @default(PENDIENTE)
   fechaCreacion       DateTime        @default(now())
   fechaActualizacion  DateTime        @updatedAt
+  fechaAceptacion     DateTime?
+  fechaFinalizacion   DateTime?
 
   clienteId           String
   prestadorId         String

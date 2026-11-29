@@ -131,6 +131,11 @@ const swaggerSpec = {
         type: 'object',
         properties: {
           id: { type: 'string' },
+          numero: {
+            type: 'integer',
+            example: 12,
+            description: 'Número identificador autogenerado, único y de solo lectura. No reemplaza al id.',
+          },
           nombre: { type: 'string' },
           email: { type: 'string' },
           rol: { type: 'string', enum: ['CLIENTE', 'PRESTADOR', 'ADMINISTRADOR'] },
@@ -253,6 +258,20 @@ const swaggerSpec = {
             schema: { type: 'string', maxLength: 100 },
             description: 'Busca por nombre, zona de cobertura u oficio',
           },
+                    {
+            name: 'zona',
+            in: 'query',
+            required: false,
+            schema: { type: 'string', maxLength: 100, example: 'Palermo' },
+            description: 'Zona de cobertura exacta (sin distinguir mayúsculas)',
+          },
+          {
+            name: 'presupuesto',
+            in: 'query',
+            required: false,
+            schema: { type: 'number', minimum: 0, example: 15000 },
+            description: 'Presupuesto del cliente: solo prestadores cuyo precio mínimo es menor o igual a este monto (los que no cargaron precio no aparecen)',
+          },
           {
             name: 'lat',
             in: 'query',
@@ -285,8 +304,15 @@ const swaggerSpec = {
             name: 'limit',
             in: 'query',
             required: false,
-            schema: { type: 'integer', minimum: 1, maximum: 50, default: 20 },
-            description: 'Cantidad máxima de resultados',
+            schema: { type: 'integer', minimum: 1, maximum: 50, default: 50 },
+            description: 'Cantidad de resultados por página (máximo 50)',
+          },
+          {
+            name: 'page',
+            in: 'query',
+            required: false,
+            schema: { type: 'integer', minimum: 1, default: 1 },
+            description: 'Número de página, empezando en 1',
           },
           {
             name: 'disponible',
@@ -297,21 +323,37 @@ const swaggerSpec = {
           },
         ],
         responses: {
-          200: respuestaJson('Lista de prestadores (con distanciaKm si se envió lat y lng)', {
-            type: 'array',
-            items: {
-              allOf: [
-                resumenPrestador,
-                {
-                  type: 'object',
-                  properties: {
-                    distanciaKm: { type: 'number' },
-                    reputacion: reputacionPrestador,
+          200: respuestaJson(
+            'Página de prestadores (con distanciaKm si se envió lat y lng). Los filtros se aplican antes de paginar.',
+            {
+              type: 'object',
+              properties: {
+                registros: {
+                  type: 'array',
+                  items: {
+                    allOf: [
+                      resumenPrestador,
+                      {
+                        type: 'object',
+                        properties: {
+                          distanciaKm: { type: 'number' },
+                          reputacion: reputacionPrestador,
+                        },
+                      },
+                    ],
                   },
                 },
-              ],
-            },
-          }),
+                totalRegistros: {
+                  type: 'integer',
+                  example: 123,
+                  description: 'Cantidad total de prestadores que cumplen los filtros',
+                },
+                pagina: { type: 'integer', example: 1 },
+                limite: { type: 'integer', example: 50 },
+                totalPaginas: { type: 'integer', example: 3 },
+              },
+            }
+          ),
           400: respuestaError('Algún filtro es inválido'),
         },
       },
@@ -428,12 +470,142 @@ const swaggerSpec = {
               { $ref: '#/components/schemas/Usuario' },
               {
                 type: 'object',
-                properties: { dni: { type: 'string', example: '12345678' } },
+                properties: {
+                  dni: { type: 'string', example: '12345678' },
+                  fotoPerfil: { type: 'string', nullable: true },
+                },
               },
             ],
           }),
           401: respuestaError('Token no proporcionado, inválido o vencido'),
           404: respuestaError('Usuario no encontrado'),
+        },
+      },
+      patch: {
+        tags: ['Auth'],
+        summary: 'Editar el nombre del usuario autenticado (cliente o prestador)',
+        description:
+          'Solo se puede cambiar el nombre. Si se envían dni, email o rol se ignoran: esos datos no se pueden editar.',
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['nombre'],
+                properties: {
+                  nombre: { type: 'string', maxLength: 100, example: 'Ana Pérez' },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          200: respuestaJson('Perfil actualizado (el mismo formato que GET /api/auth/me)', {
+            allOf: [
+              { $ref: '#/components/schemas/Usuario' },
+              {
+                type: 'object',
+                properties: {
+                  dni: { type: 'string', example: '12345678' },
+                  fotoPerfil: { type: 'string', nullable: true },
+                },
+              },
+            ],
+          }),
+          400: respuestaError('El nombre falta, está vacío o supera los 100 caracteres'),
+          401: respuestaError('Token no proporcionado, inválido o vencido'),
+          404: respuestaError('Usuario no encontrado'),
+        },
+      },
+    },
+    '/api/auth/me/password': {
+      patch: {
+        tags: ['Auth'],
+        summary: 'Cambiar la contraseña del usuario autenticado',
+        description:
+          'Pide la contraseña actual. La nueva se guarda hasheada y nunca se devuelve. Las sesiones ya iniciadas siguen vigentes hasta que venza su token.',
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['passwordActual', 'passwordNueva'],
+                properties: {
+                  passwordActual: { type: 'string', format: 'password' },
+                  passwordNueva: { type: 'string', format: 'password', minLength: 8 },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          200: respuestaJson('Contraseña actualizada', {
+            type: 'object',
+            properties: { mensaje: { type: 'string', example: 'Contraseña actualizada' } },
+          }),
+          400: respuestaError(
+            'Faltan datos, la nueva tiene menos de 8 caracteres, es igual a la actual o la contraseña actual es incorrecta'
+          ),
+          401: respuestaError('Token no proporcionado, inválido o vencido'),
+          404: respuestaError('Usuario no encontrado'),
+        },
+      },
+    },
+        '/api/auth/me/foto': {
+      put: {
+        tags: ['Auth'],
+        summary: 'Subir o reemplazar la foto de perfil (cliente o prestador)',
+        description:
+          'La imagen se envía cruda en el cuerpo del pedido (no como JSON ni como formulario), con el Content-Type de la imagen: image/jpeg, image/png o image/webp. Pesa hasta 2 MB. ' +
+          'Si ya había una foto subida a ServiMap, se reemplaza y la anterior se borra. ' +
+          'Cada subida genera una URL nueva. La foto de un prestador se ve en su ficha, en el listado y en el mapa (campo fotoPerfil); la de un cliente, en su perfil (GET /api/auth/me). ' +
+          'Desde el frontend: fetch(url, { method: "PUT", headers: { Authorization, "Content-Type": archivo.type }, body: archivo }).',
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            'image/jpeg': { schema: { type: 'string', format: 'binary' } },
+            'image/png': { schema: { type: 'string', format: 'binary' } },
+            'image/webp': { schema: { type: 'string', format: 'binary' } },
+          },
+        },
+        responses: {
+          200: respuestaJson('Foto guardada. Devuelve la URL pública.', {
+            type: 'object',
+            properties: {
+              fotoPerfil: {
+                type: 'string',
+                example: 'https://abc123.public.blob.vercel-storage.com/fotos-perfil/u1-x7Kp2.jpg',
+              },
+            },
+          }),
+          400: respuestaError(
+            'No se envió una imagen, el Content-Type no es JPG, PNG ni WebP, o el archivo no es una imagen válida'
+          ),
+          401: respuestaError('Token no proporcionado, inválido o vencido'),
+          403: respuestaError('Solo clientes y prestadores pueden tener foto de perfil'),
+          404: respuestaError('Usuario o perfil de prestador no encontrado'),
+          413: respuestaError('La imagen pesa más de 2 MB'),
+        },
+      },
+      delete: {
+        tags: ['Auth'],
+        summary: 'Eliminar la foto de perfil (cliente o prestador)',
+        description:
+          'Quita la foto de perfil y la borra del almacenamiento. Si la foto era una URL externa (cargada antes a mano por un prestador), solo se quita del perfil.',
+        security: [{ bearerAuth: [] }],
+        responses: {
+          200: respuestaJson('Foto eliminada', {
+            type: 'object',
+            properties: { fotoPerfil: { type: 'string', nullable: true, example: null } },
+          }),
+          401: respuestaError('Token no proporcionado, inválido o vencido'),
+          403: respuestaError('Solo clientes y prestadores pueden tener foto de perfil'),
+          404: respuestaError('No tenés una foto de perfil, o el usuario o perfil de prestador no existe'),
         },
       },
     },
@@ -690,6 +862,11 @@ const solicitud = {
   type: 'object',
   properties: {
     id: { type: 'string' },
+    numero: {
+      type: 'integer',
+      example: 1042,
+      description: 'Número identificador autogenerado, único y de solo lectura. No reemplaza al id. Las solicitudes anteriores reciben su número en orden de creación.',
+    },
     descripcion: { type: 'string' },
     direccion: { type: 'string', nullable: true },
     contactoPreferido: { type: 'string', nullable: true },
@@ -698,6 +875,18 @@ const solicitud = {
       enum: ['PENDIENTE', 'ACEPTADA', 'RECHAZADA', 'CANCELADA', 'FINALIZADA'],
     },
     fechaCreacion: { type: 'string', format: 'date-time' },
+    fechaAceptacion: {
+      type: 'string',
+      format: 'date-time',
+      nullable: true,
+      description: 'Momento en que el prestador aceptó la solicitud (ISO 8601 UTC); null si todavía no la aceptó',
+    },
+    fechaFinalizacion: {
+      type: 'string',
+      format: 'date-time',
+      nullable: true,
+      description: 'Momento en que el prestador finalizó la solicitud (ISO 8601 UTC); null si todavía no la finalizó',
+    },
     clienteId: { type: 'string' },
     prestadorId: { type: 'string' },
     oficioId: { type: 'string' },
@@ -843,7 +1032,11 @@ swaggerSpec.paths['/api/solicitudes'].get = {
               },
               cliente: {
                 type: 'object',
-                properties: { id: { type: 'string' }, nombre: { type: 'string' } },
+                properties: {
+                  id: { type: 'string' },
+                  numero: { type: 'integer', example: 12 },
+                  nombre: { type: 'string' },
+                },
               },
               prestador: {
                 type: 'object',

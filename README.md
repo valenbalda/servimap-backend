@@ -78,13 +78,17 @@ Para crear una cuenta hay que informar el **DNI** (7 u 8 números; se aceptan pu
 | Sistema | `GET /health` | Público |
 | Auth | `POST /api/auth/register` (requiere `dni`) | Público |
 | Auth | `POST /api/auth/login` | Público |
-| Auth | `GET /api/auth/me` (incluye el DNI, solo para su dueño) | Autenticado |
+| Auth | `GET /api/auth/me` (incluye el número, la foto de perfil y el DNI, solo para su dueño) | Autenticado |
+| Auth | `PATCH /api/auth/me` (edita el nombre) | Autenticado |
+| Auth | `PATCH /api/auth/me/password` (`passwordActual` y `passwordNueva`) | Autenticado |
+| Auth | `PUT /api/auth/me/foto` (imagen JPG, PNG o WebP de hasta 2 MB, enviada cruda en el cuerpo) | Cliente o prestador |
+| Auth | `DELETE /api/auth/me/foto` | Cliente o prestador |
 | Oficios | `GET /api/oficios` (solo activos) | Público |
 | Oficios | `GET /api/oficios/todos` | Administrador |
 | Oficios | `POST /api/oficios` | Administrador |
 | Oficios | `PUT /api/oficios/:id` (nombre y categoría) | Administrador |
 | Oficios | `PATCH /api/oficios/:id/estado` (activa o desactiva, no borra) | Administrador |
-| Prestadores | `GET /api/prestadores` (búsqueda con filtros: `oficioId`, `q`, `lat`/`lng`/`radioKm`, `calificacionMin`, `limit`) | Público |
+| Prestadores | `GET /api/prestadores` (búsqueda con filtros: `oficioId`, `q`, `zona`, `presupuesto`, `lat`/`lng`/`radioKm`, `calificacionMin`, `disponible`, `limit` y `page`; devuelve `{ registros, totalRegistros, pagina, limite, totalPaginas }`) | Público |
 | Prestadores | `GET /api/prestadores/mapa` (marcadores con ubicación aproximada) | Público |
 | Prestadores | `GET /api/prestadores/:id` (ficha con contacto, reputación y comentarios) | Público |
 | Prestadores | `GET /api/prestadores/me` | Prestador |
@@ -92,7 +96,7 @@ Para crear una cuenta hay que informar el **DNI** (7 u 8 números; se aceptan pu
 | Prestadores | `PUT /api/prestadores/me/oficios` (reemplaza los oficios del prestador) | Prestador |
 | Prestadores | `GET /api/prestadores/me/calificaciones` (sin las moderadas) | Prestador |
 | Solicitudes | `POST /api/solicitudes` | Cliente |
-| Solicitudes | `GET /api/solicitudes` (las propias; filtro opcional `estado`) | Cliente o prestador |
+| Solicitudes | `GET /api/solicitudes` (las propias; filtro opcional `estado`; cada una trae `numero`, `fechaAceptacion` y `fechaFinalizacion`) | Cliente o prestador |
 | Solicitudes | `PATCH /api/solicitudes/:id/aceptar` | Prestador |
 | Solicitudes | `PATCH /api/solicitudes/:id/rechazar` | Prestador |
 | Solicitudes | `PATCH /api/solicitudes/:id/finalizar` | Prestador |
@@ -112,7 +116,12 @@ El detalle de cada endpoint (parámetros, respuestas y códigos de error) está 
 - Solo el prestador dueño de una solicitud puede aceptarla o rechazarla (si está pendiente) y finalizarla (si está aceptada). Solo el cliente dueño puede cancelarla (si está pendiente o aceptada).
 - Solo se puede calificar una solicitud `FINALIZADA`, y una sola vez.
 - Cada usuario solo accede a sus propias solicitudes.
-- Los oficios no se borran: se desactivan, para conservar el historial.
+- Los oficios no se borran: se desactivan, para conservar el historial. El nombre de un oficio es único sin distinguir mayúsculas de minúsculas.
+- Las solicitudes y los usuarios tienen un `numero` autogenerado, único y de solo lectura, además del `id`. Las solicitudes guardan `fechaAceptacion` y `fechaFinalizacion` (ISO 8601 en UTC, o `null` mientras no ocurran).
+- La búsqueda de prestadores devuelve los resultados paginados. `zona` coincide con la zona de cobertura sin distinguir mayúsculas, y `presupuesto` deja los prestadores cuyo precio mínimo es menor o igual al monto (los que no cargaron precio no aparecen).
+- La reputación de un prestador no cuenta las calificaciones moderadas.
+- Las fotos de perfil se guardan en Vercel Blob. Al subir una nueva se borra la anterior, y solo se borran las fotos que están en nuestro store.
+- Al cambiar la contraseña, las sesiones ya iniciadas siguen vigentes hasta que venza su token (no se guardan tokens en el servidor).
 - Los comentarios moderados se conservan con registro de la moderación.
 - La búsqueda y el mapa solo muestran prestadores activos, con usuario activo y al menos un oficio activo. El mapa, además, solo muestra los disponibles y con ubicación cargada.
 - El DNI es único y solo lo ve su dueño en `GET /api/auth/me`. No se devuelve en el registro, el login ni los listados, y no se puede modificar después de creada la cuenta.
@@ -166,6 +175,7 @@ Si usás una base de datos nueva y vacía, aplicá las migraciones con `npx pris
 | `JWT_SECRET` | Secreto para firmar los tokens (obligatorio, mínimo 32 caracteres) |
 | `JWT_EXPIRES_IN` | Duración del token (por defecto `1d`) |
 | `CORS_ORIGIN` | URL(s) del frontend permitidas, separadas por coma |
+| `BLOB_STORE_ID` | Store de Vercel Blob para las fotos de perfil. Lo configura Vercel al conectar el store al proyecto; no se completa a mano, y la subida de fotos solo funciona en el entorno desplegado |
 
 ## Documentación de la API (Swagger)
 

@@ -50,6 +50,15 @@ describeConBase('Integración: flujo del administrador', () => {
     expect(await prisma.oficio.count({ where: { nombre: oficio.nombre } })).toBe(1);
   });
 
+  it(caso('TC-INT-ADM-009', 'responde 409 si el nombre solo cambia en mayúsculas o minúsculas'), async () => {
+    const res = await api(admin.token).post('/api/oficios', { nombre: oficio.nombre.toLowerCase() });
+
+    expect(res.status).toBe(409);
+    expect(
+      await prisma.oficio.count({ where: { nombre: { equals: oficio.nombre, mode: 'insensitive' } } })
+    ).toBe(1);
+  });
+
   it(caso('TC-INT-ADM-003', 'edita el nombre y la categoría de un oficio'), async () => {
     const aEditar = await escenario.crearOficio('Vidriería');
     const nuevoNombre = `Vidriería y aberturas ${escenario.prefijo}`;
@@ -93,7 +102,7 @@ describeConBase('Integración: flujo del administrador', () => {
     await api(admin.token).patch(`/api/oficios/${soloOficio.id}/estado`, { activo: false });
 
     const busqueda = await api().get(`/api/prestadores?q=${escenario.prefijo}`);
-    expect(busqueda.body.map((p) => p.id)).not.toContain(afectado.prestadorId);
+    expect(busqueda.body.registros.map((p) => p.id)).not.toContain(afectado.prestadorId);
     const mapa = await api().get('/api/prestadores/mapa');
     expect(mapa.body.map((p) => p.id)).not.toContain(afectado.prestadorId);
   });
